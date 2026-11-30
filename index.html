@@ -955,7 +955,7 @@ function nitSagCheck(){
 }
 
 /* ===== SAG: exportación de cotizaciones FV ===== */
-var FV_DEF={fuente:'FV',bodega:'01',iva:'0',dias:'30',numero:'',observ:'1'};
+var FV_DEF={fuente:'FV',bodega:'01',iva:'0',dias:'30',fpago:'30 DÍAS',numero:'',observ:'1'};
 var VEND_SAG=[{n:'Alberto Corena',nit:'249234',k:['alberto','corena']},{n:'Alexander Ramírez',nit:'98626375',k:['alexander','ramirez']},{n:'Leonardo Carranza',nit:'7856985421',k:['leonardo','carranza']},{n:'María Cristina',nit:'78754226658',k:['cristina']},{n:'Mateo Quintero',nit:'1000098601',k:['mateo']}];
 function vendSag(v){var t=String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(!t.trim())return null;for(var i=0;i<VEND_SAG.length;i++){if(VEND_SAG[i].k.some(function(k){return t.indexOf(k)>=0;}))return VEND_SAG[i];}return null;}
 function sucGet(nit){try{return (JSON.parse(localStorage.getItem('bullok_suc'))||{})[nit]||'';}catch(e){return '';}}
@@ -977,7 +977,7 @@ function abrirFV(){
    +'<label class="fvp__chk"><input type="checkbox" id="fvPend" checked> Solo los que no se han exportado</label><button type="button" id="fvCargar">Buscar</button></div>'
    +'<details class="fvp__cfg"><summary>Formato del archivo</summary><div class="fvp__f">'
    +'<label>Fuente<input id="fvFuente" value="'+escH(c.fuente)+'"></label><label>Bodega<input id="fvBodega" value="'+escH(c.bodega)+'"></label><label>% IVA<input id="fvIva" value="'+escH(c.iva)+'"></label>'
-   +'<label>Días de vencimiento<input id="fvDias" inputmode="numeric" value="'+escH(c.dias)+'"></label>'
+   +'<label>Forma de pago (como en SAG)<input id="fvFpago" value="'+escH(c.fpago)+'"></label><label>Días de vencimiento<input id="fvDias" inputmode="numeric" value="'+escH(c.dias)+'"></label>'
    +'<label class="fvp__chk"><input type="checkbox" id="fvObs"'+(c.observ==='1'?' checked':'')+'> Poner el n.º de pedido web en Observación</label></div></details>'
    +'<div class="fvp__f"><label>Primer número FV (siguiente consecutivo de SAG)<input id="fvNumero" inputmode="numeric" value="'+escH(c.numero)+'" placeholder="Ej: 1520"></label></div>'
    +'<div id="fvList" class="fvp__list"><div class="hist-msg">Elige el rango y toca Buscar.</div></div>'
@@ -989,7 +989,7 @@ function abrirFV(){
   document.getElementById('fvCopiar').onclick=function(){fvGenerar(false);};
   fvCargar();
 }
-function fvLeerCfg(){var g=function(id){return (document.getElementById(id)||{}).value||'';};var c={fuente:g('fvFuente').trim()||'FV',bodega:g('fvBodega').trim()||'01',iva:g('fvIva').trim()||'0',dias:g('fvDias').replace(/[^0-9]/g,'')||'30',numero:g('fvNumero').replace(/[^0-9]/g,''),observ:(document.getElementById('fvObs')||{}).checked?'1':'0'};fvSave(c);return c;}
+function fvLeerCfg(){var g=function(id){return (document.getElementById(id)||{}).value||'';};var c={fuente:g('fvFuente').trim()||'FV',bodega:g('fvBodega').trim()||'01',iva:g('fvIva').trim()||'0',dias:g('fvDias').replace(/[^0-9]/g,'')||'30',fpago:(g('fvFpago').trim()||'30 DÍAS').toUpperCase().replace(/[;\r\n]/g,' '),numero:g('fvNumero').replace(/[^0-9]/g,''),observ:(document.getElementById('fvObs')||{}).checked?'1':'0'};fvSave(c);return c;}
 async function fvCargar(){
   var list=document.getElementById('fvList');list.innerHTML='<div class="hist-msg">Cargando…</div>';
   var d=document.getElementById('fvDesde').value,h=document.getElementById('fvHasta').value,p=document.getElementById('fvPend').checked?'1':'0';
@@ -1019,7 +1019,7 @@ async function fvGenerar(bajar){
       var uds=+it[9]||+it[3]||0;if(!uds)return;
       var vu=(+it[5]||0)*(+it[3]||0)/uds;
       var r=new Array(37).fill('');
-      r[0]=fvTxt(c.fuente);r[1]=num;r[5]=fecha;r[6]=vence;r[7]=x.nit;r[9]=c.observ==='1'?fvTxt('WEB '+x.numero):'';r[13]=x.vnit;
+      r[0]=fvTxt(c.fuente);r[1]=num;r[5]=fecha;r[6]=vence;r[7]=x.nit;r[9]=c.observ==='1'?fvTxt('WEB '+x.numero):'';r[10]=c.fpago;r[13]=x.vnit;
       r[19]=fvTxt(it[0]);r[20]=fvTxt(c.bodega);r[21]=uds;r[22]=fvNum(vu);r[23]=fvTxt(c.iva);r[24]=0;r[28]=fvTxt(x.suc||'').replace(/ /g,'');
       L.push(r.join(';'));
     });
@@ -1027,7 +1027,7 @@ async function fvGenerar(bajar){
   });
   var txt=L.join('\r\n')+'\r\n';
   if(bajar){
-    var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download='FV_SAG_'+hoyCO()+'.txt';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},800);
+    var a=document.createElement('a');var by=new Uint8Array(txt.length);for(var q=0;q<txt.length;q++){var cc=txt.charCodeAt(q);by[q]=cc<256?cc:63;}a.href=URL.createObjectURL(new Blob([by],{type:'text/plain;charset=windows-1252'}));a.download='FV_SAG_'+hoyCO()+'.txt';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},800);
   }else{try{await navigator.clipboard.writeText(txt);toast('Texto copiado');}catch(e){toast('No se pudo copiar');}}
   c.numero=String(num);fvSave(c);var ni=document.getElementById('fvNumero');if(ni)ni.value=c.numero;
   var ok=await fvConfirmar(sel);
