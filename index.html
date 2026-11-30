@@ -949,7 +949,7 @@ function nitSagCheck(){
   _nitT=setTimeout(async function(){
     var r=await apiGet('/sag/cliente?nit='+encodeURIComponent(n),6000);_nitLast=n;
     if(!r||!r.ok){box.textContent='';box.className='nit-sag';return;}
-    if(r.encontrado){box.textContent='✓ En SAG: '+(r.cliente&&r.cliente.nombre||'');box.className='nit-sag ok';}
+    if(r.encontrado){box.textContent='✓ En SAG: '+(r.cliente&&r.cliente.nombre||'')+(r.cliente&&r.cliente.ciudad?' · '+r.cliente.ciudad:'');box.className='nit-sag ok';}
     else{box.textContent='⚠️ Este NIT no está en SAG: hay que crear el cliente antes de despachar.';box.className='nit-sag no';}
   },450);
 }

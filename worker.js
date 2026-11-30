@@ -58,6 +58,7 @@ async function ensureSchema(env) {
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS clientes_sag (nit TEXT PRIMARY KEY, nombre TEXT, tel TEXT, direccion TEXT, ven TEXT, actualizado TEXT)`
   ).run();
+  try { await env.DB.prepare(`ALTER TABLE clientes_sag ADD COLUMN ciudad TEXT`).run(); } catch (e) {}
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS fv_estado (numero TEXT PRIMARY KEY, despachado_en TEXT, exportado_en TEXT)`
   ).run();
@@ -261,10 +262,10 @@ async function buscarClientes(req, env) {
   if (web.length < 12) {
     const qn = q.replace(/[^0-9]/g, '');
     const s2 = await env.DB.prepare(
-      `SELECT nit,nombre,tel,direccion FROM clientes_sag WHERE nombre LIKE ? OR nombre LIKE ?` + (qn.length >= 4 ? ` OR nit LIKE ?` : ``) + ` LIMIT ?`
+      `SELECT nit,nombre,tel,direccion,ciudad FROM clientes_sag WHERE nombre LIKE ? OR nombre LIKE ?` + (qn.length >= 4 ? ` OR nit LIKE ?` : ``) + ` LIMIT ?`
     ).bind(...(qn.length >= 4 ? [like, like.toUpperCase(), qn + '%', 12 - web.length] : [like, like.toUpperCase(), 12 - web.length])).all();
     const ya = new Set(web.map(c => String(c.nit || '').split('-')[0].replace(/[^0-9]/g, '')));
-    sag = (s2.results || []).filter(c => !ya.has(c.nit)).map(c => ({ nombre: c.nombre, nit: c.nit, tel: c.tel, direccion: c.direccion, sag: 1 }));
+    sag = (s2.results || []).filter(c => !ya.has(c.nit)).map(c => ({ nombre: c.nombre, nit: c.nit, tel: c.tel, direccion: c.direccion, ciudad: c.ciudad, sag: 1 }));
   }
   return json({ ok: true, clientes: web.concat(sag) });
 }
@@ -282,8 +283,8 @@ async function cargarClientesSag(req, env) {
   for (const c of arr) {
     const nit = nitBase(c.nit);
     if (!nit) continue;
-    st.push(env.DB.prepare(`INSERT OR REPLACE INTO clientes_sag (nit,nombre,tel,direccion,ven,actualizado) VALUES (?,?,?,?,?,?)`)
-      .bind(nit, String(c.nombre || '').trim(), String(c.tel || ''), String(c.dir || c.direccion || ''), String(c.ven || ''), now));
+    st.push(env.DB.prepare(`INSERT OR REPLACE INTO clientes_sag (nit,nombre,tel,direccion,ven,ciudad,actualizado) VALUES (?,?,?,?,?,?,?)`)
+      .bind(nit, String(c.nombre || '').trim(), String(c.tel || ''), String(c.dir || c.direccion || ''), String(c.ven || ''), String(c.ciudad || ''), now));
   }
   for (let i = 0; i < st.length; i += 50) await env.DB.batch(st.slice(i, i + 50));
   const t = await env.DB.prepare(`SELECT COUNT(*) AS n FROM clientes_sag`).first();
@@ -294,7 +295,7 @@ async function clienteSag(req, env) {
   if (!autorizado(req, env)) return json({ ok: false, error: 'no-auth' }, 401);
   const nit = nitBase(new URL(req.url).searchParams.get('nit'));
   if (!nit) return json({ ok: true, encontrado: false });
-  const c = await env.DB.prepare(`SELECT nit,nombre,tel,direccion FROM clientes_sag WHERE nit=?`).bind(nit).first();
+  const c = await env.DB.prepare(`SELECT nit,nombre,tel,direccion,ciudad FROM clientes_sag WHERE nit=?`).bind(nit).first();
   return json({ ok: true, encontrado: !!c, cliente: c || null });
 }
 
