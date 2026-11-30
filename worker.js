@@ -343,26 +343,35 @@ async function marcarFV(req, env) {
 // --- Listar / buscar pedidos (protegido con clave) ---
 async function listarPedidos(req, env) {
   if (!autorizado(req, env)) return json({ ok: false, error: 'no-auth' }, 401);
-  const q = (new URL(req.url).searchParams.get('q') || '').trim();
-  let r;
+  const u = new URL(req.url);
+  const q = (u.searchParams.get('q') || '').trim();
+  const estado = u.searchParams.get('estado') || 'todos';
+  const lim = Math.min(parseInt(u.searchParams.get('limit') || '300', 10) || 300, 1000);
+  const where = [], args = [];
   if (q) {
     const like = '%' + q + '%';
-    r = await env.DB.prepare(
-      `SELECT p.id,p.numero,p.fecha,p.cliente_nombre,p.ciudad,p.vendedor,p.total,
-              COALESCE(ps.despachado,0) AS despachado
-         FROM pedidos p LEFT JOIN pedido_stock ps ON ps.numero=p.numero
-        WHERE p.numero LIKE ? OR p.cliente_nombre LIKE ? OR p.cliente_tel LIKE ? OR p.cliente_nit LIKE ?
-        ORDER BY p.id DESC LIMIT 80`
-    ).bind(like, like, like, like).all();
-  } else {
-    r = await env.DB.prepare(
-      `SELECT p.id,p.numero,p.fecha,p.cliente_nombre,p.ciudad,p.vendedor,p.total,
-              COALESCE(ps.despachado,0) AS despachado
-         FROM pedidos p LEFT JOIN pedido_stock ps ON ps.numero=p.numero
-        ORDER BY p.id DESC LIMIT 80`
-    ).all();
+    const qn = q.replace(/[^0-9]/g, '');
+    const parts = ['p.numero LIKE ?', 'p.cliente_nombre LIKE ?', 'p.cliente_razon LIKE ?', 'p.cliente_tel LIKE ?', 'p.cliente_nit LIKE ?', 'p.ciudad LIKE ?', 'p.vendedor LIKE ?', 'p.payload_json LIKE ?'];
+    args.push(like, like, like, like, like, like, like, like);
+    if (qn.length >= 4) { parts.push("REPLACE(REPLACE(p.cliente_nit,'.',''),'-','') LIKE ?"); args.push('%' + qn + '%'); }
+    where.push('(' + parts.join(' OR ') + ')');
   }
-  return json({ ok: true, pedidos: r.results || [] });
+  if (estado === 'pendientes') where.push('COALESCE(ps.despachado,0)=0');
+  if (estado === 'despachados') where.push('COALESCE(ps.despachado,0)=1');
+  const base = `FROM pedidos p LEFT JOIN pedido_stock ps ON ps.numero=p.numero LEFT JOIN fv_estado f ON f.numero=p.numero`;
+  const r = await env.DB.prepare(
+    `SELECT p.id,p.numero,p.fecha,p.cliente_nombre,p.cliente_nit,p.ciudad,p.vendedor,p.total,
+            COALESCE(ps.despachado,0) AS despachado, f.despachado_en, f.exportado_en,
+            CASE WHEN COALESCE(p.cliente_nombre,'')='' THEN p.payload_json ELSE NULL END AS pj
+       ${base} ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY p.id DESC LIMIT ?`
+  ).bind(...args, lim).all();
+  const out = (r.results || []).map(x => {
+    if (x.pj) { try { const c = (JSON.parse(x.pj) || {}).c || {}; x.cliente_nombre = c.nm || ''; x.cliente_nit = x.cliente_nit || c.ni || ''; x.ciudad = x.ciudad || c.ci || ''; x.vendedor = x.vendedor || c.ve || ''; } catch (e) {} }
+    delete x.pj; return x;
+  });
+  const c = await env.DB.prepare(`SELECT SUM(CASE WHEN COALESCE(ps.despachado,0)=0 THEN 1 ELSE 0 END) AS pend, SUM(CASE WHEN COALESCE(ps.despachado,0)=1 THEN 1 ELSE 0 END) AS desp FROM pedidos p LEFT JOIN pedido_stock ps ON ps.numero=p.numero`).first();
+  return json({ ok: true, pedidos: out, conteo: { pendientes: (c && c.pend) || 0, despachados: (c && c.desp) || 0 } });
 }
 
 // --- Actualizar un pedido existente (protegido con clave) ---
