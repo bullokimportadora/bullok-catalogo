@@ -55,6 +55,12 @@ async function ensureSchema(env) {
        id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, razon TEXT, nit TEXT, cedula TEXT,
        tel TEXT, ciudad TEXT, direccion TEXT, vendedor TEXT, actualizado TEXT)`
   ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS clientes_sag (nit TEXT PRIMARY KEY, nombre TEXT, tel TEXT, direccion TEXT, ven TEXT, actualizado TEXT)`
+  ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS fv_estado (numero TEXT PRIMARY KEY, despachado_en TEXT, exportado_en TEXT)`
+  ).run();
   const now = new Date().toISOString();
   // Semilla C11 + C10 SET: se corre una sola vez (guard), para que el arranque
   // en frío sea rápido y no haga timeout la primera petición tras un deploy.
@@ -139,6 +145,10 @@ export default {
       if (p === '/api/pedidos' && req.method === 'GET') return await listarPedidos(req, env);
       if (p === '/api/clientes' && req.method === 'GET') return await buscarClientes(req, env);
       if (p === '/api/stock' && req.method === 'GET') return await traerStock(req, env);
+      if (p === '/api/sag/clientes' && req.method === 'POST') return await cargarClientesSag(req, env);
+      if (p === '/api/sag/cliente' && req.method === 'GET') return await clienteSag(req, env);
+      if (p === '/api/sag/fv' && req.method === 'GET') return await pedidosFV(req, env);
+      if (p === '/api/sag/fv/marcar' && req.method === 'POST') return await marcarFV(req, env);
       if (p === '/api/stock/ajustar' && req.method === 'POST') return await ajustarStock(req, env);
       return json({ ok: false, error: 'ruta no encontrada' }, 404);
     } catch (e) {
@@ -246,7 +256,87 @@ async function buscarClientes(req, env) {
       WHERE nombre LIKE ? OR razon LIKE ? OR nit LIKE ? OR cedula LIKE ? OR tel LIKE ?
       ORDER BY actualizado DESC LIMIT 12`
   ).bind(like, like, like, like, like).all();
-  return json({ ok: true, clientes: r.results || [] });
+  const web = r.results || [];
+  let sag = [];
+  if (web.length < 12) {
+    const qn = q.replace(/[^0-9]/g, '');
+    const s2 = await env.DB.prepare(
+      `SELECT nit,nombre,tel,direccion FROM clientes_sag WHERE nombre LIKE ? OR nombre LIKE ?` + (qn.length >= 4 ? ` OR nit LIKE ?` : ``) + ` LIMIT ?`
+    ).bind(...(qn.length >= 4 ? [like, like.toUpperCase(), qn + '%', 12 - web.length] : [like, like.toUpperCase(), 12 - web.length])).all();
+    const ya = new Set(web.map(c => String(c.nit || '').split('-')[0].replace(/[^0-9]/g, '')));
+    sag = (s2.results || []).filter(c => !ya.has(c.nit)).map(c => ({ nombre: c.nombre, nit: c.nit, tel: c.tel, direccion: c.direccion, sag: 1 }));
+  }
+  return json({ ok: true, clientes: web.concat(sag) });
+}
+
+// ---------- SAG: clientes y exportación FV (protegido con clave) ----------
+function nitBase(n) { return String(n || '').split('-')[0].replace(/[^0-9]/g, ''); }
+
+async function cargarClientesSag(req, env) {
+  if (!autorizado(req, env)) return json({ ok: false, error: 'no-auth' }, 401);
+  const b = await req.json();
+  const arr = Array.isArray(b.clientes) ? b.clientes : [];
+  const now = new Date().toISOString();
+  if (b.reemplazar) await env.DB.prepare(`DELETE FROM clientes_sag`).run();
+  const st = [];
+  for (const c of arr) {
+    const nit = nitBase(c.nit);
+    if (!nit) continue;
+    st.push(env.DB.prepare(`INSERT OR REPLACE INTO clientes_sag (nit,nombre,tel,direccion,ven,actualizado) VALUES (?,?,?,?,?,?)`)
+      .bind(nit, String(c.nombre || '').trim(), String(c.tel || ''), String(c.dir || c.direccion || ''), String(c.ven || ''), now));
+  }
+  for (let i = 0; i < st.length; i += 50) await env.DB.batch(st.slice(i, i + 50));
+  const t = await env.DB.prepare(`SELECT COUNT(*) AS n FROM clientes_sag`).first();
+  return json({ ok: true, cargados: st.length, total: t ? t.n : 0 });
+}
+
+async function clienteSag(req, env) {
+  if (!autorizado(req, env)) return json({ ok: false, error: 'no-auth' }, 401);
+  const nit = nitBase(new URL(req.url).searchParams.get('nit'));
+  if (!nit) return json({ ok: true, encontrado: false });
+  const c = await env.DB.prepare(`SELECT nit,nombre,tel,direccion FROM clientes_sag WHERE nit=?`).bind(nit).first();
+  return json({ ok: true, encontrado: !!c, cliente: c || null });
+}
+
+// Pedidos despachados en un rango (fechas Colombia AAAA-MM-DD), con su payload y el cliente SAG del NIT
+async function pedidosFV(req, env) {
+  if (!autorizado(req, env)) return json({ ok: false, error: 'no-auth' }, 401);
+  const u = new URL(req.url);
+  const desde = u.searchParams.get('desde') || '2000-01-01';
+  const hasta = u.searchParams.get('hasta') || '2100-01-01';
+  const pend = u.searchParams.get('pendientes') === '1';
+  // Colombia = UTC-5: el día local D va de D 05:00Z a D+1 05:00Z
+  const ini = desde + 'T05:00:00.000Z';
+  const fh = new Date(hasta + 'T05:00:00.000Z'); fh.setUTCDate(fh.getUTCDate() + 1);
+  const fin = fh.toISOString();
+  const r = await env.DB.prepare(
+    `SELECT p.numero, p.fecha, p.cliente_nombre, p.cliente_nit, p.vendedor, p.total, p.payload_json, f.despachado_en, f.exportado_en
+       FROM fv_estado f JOIN pedidos p ON p.numero = f.numero
+       JOIN pedido_stock s ON s.numero = f.numero AND s.despachado = 1
+      WHERE f.despachado_en >= ? AND f.despachado_en < ?` + (pend ? ` AND f.exportado_en IS NULL` : ``) + `
+      ORDER BY f.despachado_en ASC`
+  ).bind(ini, fin).all();
+  const out = [];
+  for (const row of (r.results || [])) {
+    let pay = null; try { pay = JSON.parse(row.payload_json || 'null'); } catch (e) {}
+    const nit = nitBase((pay && pay.c && pay.c.ni) || row.cliente_nit);
+    let sag = null;
+    if (nit) sag = await env.DB.prepare(`SELECT nombre FROM clientes_sag WHERE nit=?`).bind(nit).first();
+    out.push({ numero: row.numero, fecha: row.fecha, despachado_en: row.despachado_en, exportado_en: row.exportado_en,
+      cliente: row.cliente_nombre, vendedor: row.vendedor, total: row.total, nit, nombre_sag: sag ? sag.nombre : null,
+      it: (pay && Array.isArray(pay.it)) ? pay.it : [] });
+  }
+  return json({ ok: true, pedidos: out });
+}
+
+async function marcarFV(req, env) {
+  if (!autorizado(req, env)) return json({ ok: false, error: 'no-auth' }, 401);
+  const b = await req.json();
+  const nums = Array.isArray(b.numeros) ? b.numeros : [];
+  const val = b.desmarcar ? null : new Date().toISOString();
+  const st = nums.map(n => env.DB.prepare(`UPDATE fv_estado SET exportado_en=? WHERE numero=?`).bind(val, String(n)));
+  for (let i = 0; i < st.length; i += 50) await env.DB.batch(st.slice(i, i + 50));
+  return json({ ok: true, marcados: st.length });
 }
 
 // --- Listar / buscar pedidos (protegido con clave) ---
@@ -347,6 +437,11 @@ async function despacharPedido(req, env) {
     await env.DB.prepare(`UPDATE pedido_stock SET despachado=?, actualizado=? WHERE numero=?`).bind(val, ahora, numero).run();
   } else {
     await env.DB.prepare(`INSERT OR REPLACE INTO pedido_stock (numero,aplicado,despachado,unidades_json,actualizado) VALUES (?,0,?,?,?)`).bind(numero, val, '{}', ahora).run();
+  }
+  if (val) {
+    await env.DB.prepare(`INSERT INTO fv_estado (numero,despachado_en) VALUES (?,?) ON CONFLICT(numero) DO UPDATE SET despachado_en=excluded.despachado_en`).bind(numero, ahora).run();
+  } else {
+    await env.DB.prepare(`UPDATE fv_estado SET despachado_en=NULL WHERE numero=?`).bind(numero).run();
   }
   return json({ ok: true, numero, despachado: val });
 }
