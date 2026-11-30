@@ -324,7 +324,7 @@ async function pedidosFV(req, env) {
     let sag = null;
     if (nit) sag = await env.DB.prepare(`SELECT nombre FROM clientes_sag WHERE nit=?`).bind(nit).first();
     out.push({ numero: row.numero, fecha: row.fecha, despachado_en: row.despachado_en, exportado_en: row.exportado_en,
-      cliente: row.cliente_nombre, vendedor: row.vendedor, total: row.total, nit, nombre_sag: sag ? sag.nombre : null,
+      cliente: row.cliente_nombre || (pay && pay.c && pay.c.nm) || '', vendedor: row.vendedor || (pay && pay.c && pay.c.ve) || '', total: row.total, nit, nombre_sag: sag ? sag.nombre : null,
       it: (pay && Array.isArray(pay.it)) ? pay.it : [] });
   }
   return json({ ok: true, pedidos: out });

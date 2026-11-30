@@ -330,7 +330,7 @@ body.searching .hero,body.searching .imp,body.searching .preventa-aviso,body.pre
         <div><label>NIT / C.C. <span class="req">*</span></label><input id="cNit" type="text" inputmode="numeric" placeholder="901.XXX.XXX" oninput="nitSagCheck()"><div class="nit-sag" id="cNitSag"></div></div>
         <div><label>Teléfono <span class="req">*</span></label><input id="cTel" type="tel" inputmode="tel" autocomplete="tel" placeholder="300 000 0000"></div>
         <div><label>Ciudad <span class="req">*</span></label><input id="cCiudad" type="text" placeholder="Ciudad"></div>
-        <div><label>Vendedor que atiende</label><input id="cVendedor" type="text" placeholder="Nombre del vendedor"></div>
+        <div><label>Vendedor que atiende <span class="req">*</span></label><input id="cVendedor" type="text" list="vendList" placeholder="Escoge el vendedor"><datalist id="vendList"><option value="Alberto Corena"><option value="Alexander Ramírez"><option value="Leonardo Carranza"><option value="María Cristina"><option value="Mateo Quintero"></datalist></div>
         <div class="f-full"><label>Dirección de entrega <span class="req">*</span></label><input id="cDireccion" type="text" autocomplete="street-address" placeholder="Dirección / barrio"></div>
         <div class="f-full"><label>Observaciones del pedido</label><textarea id="cObs" rows="2" placeholder="Notas para despacho: ej. entregar en la tarde, llamar antes, empacar aparte, factura a nombre de…"></textarea></div>
       </div>
@@ -732,7 +732,7 @@ function loadCust(){try{const c=JSON.parse(localStorage.getItem('bullok_cust'))|
 let custOpen=false;
 function toggleCust(force){const c=document.getElementById('custForm');if(!c)return;custOpen=(typeof force==='boolean'?force:!custOpen);c.classList.toggle('open',custOpen);const h=document.getElementById('custHint');if(h)h.style.display=custOpen?'none':'';}
 function nitBaseJS(v){return String(v||'').split('-')[0].replace(/[^0-9]/g,'');}
-function validCust(){if(!custOpen)toggleCust(true);const req=['cNombre','cNit','cTel','cCiudad','cDireccion'];let ok=true,first=null;req.forEach(id=>{const el=document.getElementById(id);const bad=id==='cNit'?nitBaseJS(el.value).length<5:!el.value.trim();el.classList.toggle('err',bad);if(bad){ok=false;first=first||el;}});if(nitBaseJS((document.getElementById('cNit')||{}).value).length<5&&typeof toast==='function')toast('Falta el NIT o la cédula del cliente (es obligatorio para pasar el pedido a SAG)');if(first){first.focus();first.scrollIntoView({block:'center',behavior:'smooth'});}return ok;}
+function validCust(){if(!custOpen)toggleCust(true);const req=['cNombre','cNit','cTel','cCiudad','cDireccion','cVendedor'];let ok=true,first=null;req.forEach(id=>{const el=document.getElementById(id);const bad=id==='cNit'?nitBaseJS(el.value).length<5:id==='cVendedor'?!vendSag(el.value):!el.value.trim();el.classList.toggle('err',bad);if(bad){ok=false;first=first||el;}});if(nitBaseJS((document.getElementById('cNit')||{}).value).length<5&&typeof toast==='function')toast('Falta el NIT o la cédula del cliente (es obligatorio para pasar el pedido a SAG)');if(first){first.focus();first.scrollIntoView({block:'center',behavior:'smooth'});}return ok;}
 function orderNo(){const d=new Date(),p=n=>String(n).padStart(2,'0');return 'BLK-'+String(d.getFullYear()).slice(2)+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes());}
 function fechaLarga(){return new Date().toLocaleString('es-CO',{day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});}
 function buildMessage(no,fch,reg){
@@ -955,11 +955,15 @@ function nitSagCheck(){
 }
 
 /* ===== SAG: exportación de cotizaciones FV ===== */
-var FV_DEF={fuente:'FV',bodega:'01',iva:'19',fecha:'AAAAMMDD',numero:'',observ:'1'};
+var FV_DEF={fuente:'FV',bodega:'01',iva:'0',dias:'30',numero:'',observ:'1'};
+var VEND_SAG=[{n:'Alberto Corena',nit:'249234',k:['alberto','corena']},{n:'Alexander Ramírez',nit:'98626375',k:['alexander','ramirez']},{n:'Leonardo Carranza',nit:'7856985421',k:['leonardo','carranza']},{n:'María Cristina',nit:'78754226658',k:['cristina']},{n:'Mateo Quintero',nit:'1000098601',k:['mateo']}];
+function vendSag(v){var t=String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(!t.trim())return null;for(var i=0;i<VEND_SAG.length;i++){if(VEND_SAG[i].k.some(function(k){return t.indexOf(k)>=0;}))return VEND_SAG[i];}return null;}
+function sucGet(nit){try{return (JSON.parse(localStorage.getItem('bullok_suc'))||{})[nit]||'';}catch(e){return '';}}
+function sucSet(nit,v){try{var o=JSON.parse(localStorage.getItem('bullok_suc'))||{};if(v)o[nit]=v;else delete o[nit];localStorage.setItem('bullok_suc',JSON.stringify(o));}catch(e){}}
 function fvCfg(){var c={};try{c=JSON.parse(localStorage.getItem('bullok_fv'))||{};}catch(e){}var o={};for(var k in FV_DEF)o[k]=(c[k]!=null&&c[k]!=='')?c[k]:FV_DEF[k];return o;}
 function fvSave(c){try{localStorage.setItem('bullok_fv',JSON.stringify(c));}catch(e){}}
 function hoyCO(){var d=new Date(Date.now()-5*3600e3);return d.toISOString().slice(0,10);}
-function fvFecha(iso,fmt){var d=new Date(new Date(iso).getTime()-5*3600e3).toISOString().slice(0,10);var y=d.slice(0,4),m=d.slice(5,7),dd=d.slice(8,10);return fmt==='AAAA/MM/DD'?y+'/'+m+'/'+dd:fmt==='AAAA-MM-DD'?y+'-'+m+'-'+dd:fmt==='DD/MM/AAAA'?dd+'/'+m+'/'+y:y+m+dd;}
+function fvFecha(iso,dias){var d=new Date(new Date(iso).getTime()-5*3600e3+(dias||0)*864e5).toISOString().slice(0,10);return d.replace(/-/g,'/');}
 function fvTxt(v){return String(v==null?'':v).replace(/[;\r\n]+/g,' ').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\x20-\x7E]/g,'').trim();}
 function fvNum(x){var r=Math.round(x*100)/100;return String(r);}
 var __fvPeds=[];
@@ -973,7 +977,7 @@ function abrirFV(){
    +'<label class="fvp__chk"><input type="checkbox" id="fvPend" checked> Solo los que no se han exportado</label><button type="button" id="fvCargar">Buscar</button></div>'
    +'<details class="fvp__cfg"><summary>Formato del archivo</summary><div class="fvp__f">'
    +'<label>Fuente<input id="fvFuente" value="'+escH(c.fuente)+'"></label><label>Bodega<input id="fvBodega" value="'+escH(c.bodega)+'"></label><label>% IVA<input id="fvIva" value="'+escH(c.iva)+'"></label>'
-   +'<label>Fecha<select id="fvFmt">'+['AAAAMMDD','AAAA/MM/DD','AAAA-MM-DD','DD/MM/AAAA'].map(function(f){return '<option'+(f===c.fecha?' selected':'')+'>'+f+'</option>';}).join('')+'</select></label>'
+   +'<label>Días de vencimiento<input id="fvDias" inputmode="numeric" value="'+escH(c.dias)+'"></label>'
    +'<label class="fvp__chk"><input type="checkbox" id="fvObs"'+(c.observ==='1'?' checked':'')+'> Poner el n.º de pedido web en Observación</label></div></details>'
    +'<div class="fvp__f"><label>Primer número FV (siguiente consecutivo de SAG)<input id="fvNumero" inputmode="numeric" value="'+escH(c.numero)+'" placeholder="Ej: 1520"></label></div>'
    +'<div id="fvList" class="fvp__list"><div class="hist-msg">Elige el rango y toca Buscar.</div></div>'
@@ -985,34 +989,39 @@ function abrirFV(){
   document.getElementById('fvCopiar').onclick=function(){fvGenerar(false);};
   fvCargar();
 }
-function fvLeerCfg(){var g=function(id){return (document.getElementById(id)||{}).value||'';};var c={fuente:g('fvFuente').trim()||'FV',bodega:g('fvBodega').trim()||'01',iva:g('fvIva').trim()||'0',fecha:g('fvFmt')||'AAAAMMDD',numero:g('fvNumero').replace(/[^0-9]/g,''),observ:(document.getElementById('fvObs')||{}).checked?'1':'0'};fvSave(c);return c;}
+function fvLeerCfg(){var g=function(id){return (document.getElementById(id)||{}).value||'';};var c={fuente:g('fvFuente').trim()||'FV',bodega:g('fvBodega').trim()||'01',iva:g('fvIva').trim()||'0',dias:g('fvDias').replace(/[^0-9]/g,'')||'30',numero:g('fvNumero').replace(/[^0-9]/g,''),observ:(document.getElementById('fvObs')||{}).checked?'1':'0'};fvSave(c);return c;}
 async function fvCargar(){
   var list=document.getElementById('fvList');list.innerHTML='<div class="hist-msg">Cargando…</div>';
   var d=document.getElementById('fvDesde').value,h=document.getElementById('fvHasta').value,p=document.getElementById('fvPend').checked?'1':'0';
   var r=await apiGet('/sag/fv?desde='+d+'&hasta='+h+'&pendientes='+p,9000);
   if(!r||!r.ok){list.innerHTML='<div class="hist-msg">'+(r&&r.status===401?'Clave vencida, vuelve a entrar al modo equipo.':'Sin conexión.')+'</div>';return;}
-  __fvPeds=(r.pedidos||[]).map(function(x){x.prob=!x.nit?'Sin NIT':(!x.nombre_sag?'NIT no está en SAG':(!x.it.length?'Sin productos':''));x.sel=!x.prob;return x;});
+  __fvPeds=(r.pedidos||[]).map(function(x){var v=vendSag(x.vendedor);x.vnit=v?v.nit:'';x.suc=sucGet(x.nit);x.prob=!x.nit?'Sin NIT':(!x.nombre_sag?'NIT no está en SAG':(!x.it.length?'Sin productos':''));x.sel=!x.prob&&!!x.vnit;return x;});
   fvPintar();
 }
 function fvPintar(){
   var list=document.getElementById('fvList');
   if(!__fvPeds.length){list.innerHTML='<div class="hist-msg">No hay pedidos despachados en ese rango'+(document.getElementById('fvPend').checked?' sin exportar':'')+'.<br>Recuerda marcar los pedidos con 📦 Despachar en el historial.</div>';fvBotones();return;}
-  list.innerHTML='<table class="fvp__t"><thead><tr><th></th><th>Pedido</th><th>Cliente (web → SAG)</th><th>NIT</th><th class="r">Líneas</th><th class="r">Total</th></tr></thead><tbody>'+__fvPeds.map(function(x,i){
-    return '<tr class="'+(x.prob?'bad':'')+'"><td><input type="checkbox" data-i="'+i+'"'+(x.sel?' checked':'')+(x.prob?' disabled':'')+'></td><td><b>'+escH(x.numero)+'</b>'+(x.exportado_en?'<br><small>ya exportado</small>':'')+'</td><td>'+escH(x.cliente||'')+'<br><small>'+(x.nombre_sag?'→ '+escH(x.nombre_sag):'<span class="fvp__err">'+escH(x.prob)+'</span>')+'</small></td><td>'+escH(x.nit||'—')+'</td><td class="r">'+x.it.length+'</td><td class="r">'+money.format(x.total||0)+'</td></tr>';}).join('')+'</tbody></table>';
-  list.querySelectorAll('input[type=checkbox]').forEach(function(b){b.onchange=function(){__fvPeds[+b.getAttribute('data-i')].sel=b.checked;fvBotones();};});
+  list.innerHTML='<table class="fvp__t"><thead><tr><th></th><th>Pedido</th><th>Cliente (web → SAG)</th><th>NIT</th><th>Vendedor</th><th>Sucursal</th><th class="r">Líneas</th><th class="r">Total</th></tr></thead><tbody>'+__fvPeds.map(function(x,i){
+    return '<tr class="'+(x.prob?'bad':'')+'"><td><input type="checkbox" data-i="'+i+'"'+(x.sel?' checked':'')+(x.prob?' disabled':'')+'></td><td><b>'+escH(x.numero)+'</b>'+(x.exportado_en?'<br><small>ya exportado</small>':'')+'</td><td>'+escH(x.cliente||'')+'<br><small>'+(x.nombre_sag?'→ '+escH(x.nombre_sag):'<span class="fvp__err">'+escH(x.prob)+'</span>')+'</small></td><td>'+escH(x.nit||'—')+'</td><td><select class="fvp__v" data-i="'+i+'"><option value="">'+(x.vnit?'':'⚠️ Escoger')+'</option>'+VEND_SAG.map(function(v){return '<option value="'+v.nit+'"'+(v.nit===x.vnit?' selected':'')+'>'+escH(v.n)+'</option>';}).join('')+'</select>'+(x.vendedor&&!x.vnit?'<br><small>web: '+escH(x.vendedor)+'</small>':'')+'</td><td><input class="fvp__s" data-i="'+i+'" value="'+escH(x.suc||'')+'" placeholder="principal" size="6"></td><td class="r">'+x.it.length+'</td><td class="r">'+money.format(x.total||0)+'</td></tr>';}).join('')+'</tbody></table>';
+  list.querySelectorAll('input[type=checkbox]').forEach(function(b){b.onchange=function(){var x=__fvPeds[+b.getAttribute('data-i')];if(b.checked&&!x.vnit){b.checked=false;toast('Escoge el vendedor de ese pedido');return;}x.sel=b.checked;fvBotones();};});
+  list.querySelectorAll('.fvp__v').forEach(function(sl){sl.onchange=function(){var i=+sl.getAttribute('data-i'),x=__fvPeds[i];x.vnit=sl.value;x.sel=!x.prob&&!!x.vnit;var cb=list.querySelector('input[type=checkbox][data-i="'+i+'"]');if(cb)cb.checked=x.sel;fvBotones();};});
+  list.querySelectorAll('.fvp__s').forEach(function(inp){inp.onchange=function(){var x=__fvPeds[+inp.getAttribute('data-i')];x.suc=inp.value.trim();sucSet(x.nit,x.suc);};});
   fvBotones();
 }
-function fvBotones(){var n=__fvPeds.filter(function(x){return x.sel;}).length,m=__fvPeds.filter(function(x){return x.prob;}).length;document.getElementById('fvRes').textContent=n+' pedido(s) para exportar'+(m?' · '+m+' con problema (no entran)':'');document.getElementById('fvBajar').disabled=!n;document.getElementById('fvCopiar').disabled=!n;}
+function fvBotones(){var n=__fvPeds.filter(function(x){return x.sel;}).length,m=__fvPeds.filter(function(x){return x.prob;}).length,sv=__fvPeds.filter(function(x){return !x.prob&&!x.vnit;}).length;document.getElementById('fvRes').textContent=n+' pedido(s) para exportar'+(m?' · '+m+' con problema (no entran)':'')+(sv?' · '+sv+' sin vendedor':'');document.getElementById('fvBajar').disabled=!n;document.getElementById('fvCopiar').disabled=!n;}
 async function fvGenerar(bajar){
   var c=fvLeerCfg();var sel=__fvPeds.filter(function(x){return x.sel;});if(!sel.length)return;
   if(!c.numero){toast('Escribe el primer número FV (el siguiente consecutivo de SAG)');document.getElementById('fvNumero').focus();return;}
   var num=parseInt(c.numero,10),L=[];
   sel.forEach(function(x){
-    var fecha=fvFecha(x.despachado_en,c.fecha);
+    var fecha=fvFecha(x.despachado_en,0),vence=fvFecha(x.despachado_en,+c.dias||0);
     x.it.forEach(function(it){
       var uds=+it[9]||+it[3]||0;if(!uds)return;
       var vu=(+it[5]||0)*(+it[3]||0)/uds;
-      L.push([fvTxt(c.fuente),num,fecha,fvTxt(it[0]),fvTxt(c.bodega),uds,fvNum(vu),fvTxt(c.iva),0,x.nit,'','','',c.observ==='1'?fvTxt('WEB '+x.numero):'',''].join(';'));
+      var r=new Array(37).fill('');
+      r[0]=fvTxt(c.fuente);r[1]=num;r[5]=fecha;r[6]=vence;r[7]=x.nit;r[9]=c.observ==='1'?fvTxt('WEB '+x.numero):'';r[13]=x.vnit;
+      r[19]=fvTxt(it[0]);r[20]=fvTxt(c.bodega);r[21]=uds;r[22]=fvNum(vu);r[23]=fvTxt(c.iva);r[24]=0;r[28]=fvTxt(x.suc||'').replace(/ /g,'');
+      L.push(r.join(';'));
     });
     x.fv=num;num++;
   });
