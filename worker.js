@@ -62,6 +62,9 @@ async function ensureSchema(env) {
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS fv_estado (numero TEXT PRIMARY KEY, despachado_en TEXT, exportado_en TEXT)`
   ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS pedidos_eliminados (numero TEXT PRIMARY KEY, eliminado_en TEXT, devuelto INTEGER, fila_json TEXT, stock_json TEXT)`
+  ).run();
   const now = new Date().toISOString();
   // Semilla C11 + C10 SET: se corre una sola vez (guard), para que el arranque
   // en frío sea rápido y no haga timeout la primera petición tras un deploy.
@@ -142,6 +145,8 @@ export default {
       if (p === '/api/pedido' && req.method === 'GET') return await traerPedido(req, env);
       if (p === '/api/pedido/actualizar' && req.method === 'POST') return await actualizarPedido(req, env);
       if (p === '/api/pedido/eliminar' && req.method === 'POST') return await eliminarPedido(req, env);
+      if (p === '/api/pedidos/eliminados' && req.method === 'GET') return await listarEliminados(req, env);
+      if (p === '/api/pedido/restaurar' && req.method === 'POST') return await restaurarPedido(req, env);
       if (p === '/api/pedido/despachar' && req.method === 'POST') return await despacharPedido(req, env);
       if (p === '/api/pedidos' && req.method === 'GET') return await listarPedidos(req, env);
       if (p === '/api/clientes' && req.method === 'GET') return await buscarClientes(req, env);
@@ -429,9 +434,67 @@ async function eliminarPedido(req, env) {
     if (Object.keys(uds).length) await aplicarStock(env, uds, +1);
     devuelto = true;
   }
+  const fila = await env.DB.prepare(`SELECT * FROM pedidos WHERE numero=?`).bind(numero).first();
+  if (fila) {
+    await env.DB.prepare(`INSERT OR REPLACE INTO pedidos_eliminados (numero,eliminado_en,devuelto,fila_json,stock_json) VALUES (?,?,?,?,?)`)
+      .bind(numero, new Date().toISOString(), devuelto ? 1 : 0, JSON.stringify(fila), JSON.stringify(ps || null)).run();
+  }
   await env.DB.prepare(`DELETE FROM pedido_stock WHERE numero=?`).bind(numero).run();
   await env.DB.prepare(`DELETE FROM pedidos WHERE numero=?`).bind(numero).run();
   return json({ ok: true, numero, devuelto });
+}
+
+// --- Papelera: pedidos eliminados (protegido) ---
+async function listarEliminados(req, env) {
+  if (!autorizado(req, env)) return json({ ok: false, error: 'no-auth' }, 401);
+  const q = (new URL(req.url).searchParams.get('q') || '').trim().toLowerCase();
+  const qn = q.replace(/[^0-9]/g, '');
+  const r = await env.DB.prepare(`SELECT numero,eliminado_en,devuelto,fila_json FROM pedidos_eliminados ORDER BY eliminado_en DESC LIMIT 500`).all();
+  const out = [];
+  for (const x of (r.results || [])) {
+    let f = {}; try { f = JSON.parse(x.fila_json || '{}'); } catch (e) {}
+    let pay = null; try { pay = JSON.parse(f.payload_json || 'null'); } catch (e) {}
+    const c = (pay && pay.c) || {};
+    const it = (pay && Array.isArray(pay.it)) ? pay.it : [];
+    const o = { numero: x.numero, eliminado_en: x.eliminado_en, devuelto: x.devuelto, fecha: f.fecha,
+      cliente_nombre: f.cliente_nombre || c.nm || '', cliente_nit: f.cliente_nit || c.ni || '', ciudad: f.ciudad || c.ci || '',
+      vendedor: f.vendedor || c.ve || '', total: f.total || 0,
+      productos: it.map(i => [i[0], i[1], i[3], i[4]]) };
+    if (q) {
+      const txt = JSON.stringify(o).toLowerCase();
+      if (!txt.includes(q) && !(qn.length >= 4 && txt.replace(/[^0-9]/g, '').includes(qn))) continue;
+    }
+    out.push(o);
+  }
+  return json({ ok: true, pedidos: out });
+}
+
+async function restaurarPedido(req, env) {
+  if (!autorizado(req, env)) return json({ ok: false, error: 'no-auth' }, 401);
+  const b = await req.json();
+  const numero = (b.numero || '').trim();
+  const x = await env.DB.prepare(`SELECT * FROM pedidos_eliminados WHERE numero=?`).bind(numero).first();
+  if (!x) return json({ ok: false, error: 'no está en la papelera' }, 404);
+  const ya = await env.DB.prepare(`SELECT numero FROM pedidos WHERE numero=?`).bind(numero).first();
+  if (ya) return json({ ok: false, error: 'ya existe' }, 409);
+  const f = JSON.parse(x.fila_json || '{}');
+  await env.DB.prepare(
+    `INSERT INTO pedidos (id,numero,fecha,cliente_nombre,cliente_razon,cliente_tel,cliente_nit,cliente_cedula,ciudad,direccion,vendedor,observaciones,total,items_json,payload_json)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+  ).bind(f.id, numero, f.fecha || '', f.cliente_nombre || '', f.cliente_razon || '', f.cliente_tel || '', f.cliente_nit || '', f.cliente_cedula || '',
+    f.ciudad || '', f.direccion || '', f.vendedor || '', f.observaciones || '', f.total || 0, f.items_json || '[]', f.payload_json || '{}').run();
+  let ps = null; try { ps = JSON.parse(x.stock_json || 'null'); } catch (e) {}
+  const now = new Date().toISOString();
+  if (ps) {
+    if (x.devuelto) {
+      const uds = JSON.parse(ps.unidades_json || '{}');
+      if (Object.keys(uds).length) await aplicarStock(env, uds, -1);
+    }
+    await env.DB.prepare(`INSERT OR REPLACE INTO pedido_stock (numero,aplicado,despachado,unidades_json,actualizado) VALUES (?,?,?,?,?)`)
+      .bind(numero, ps.aplicado ? 1 : 0, ps.despachado ? 1 : 0, ps.unidades_json || '{}', now).run();
+  }
+  await env.DB.prepare(`DELETE FROM pedidos_eliminados WHERE numero=?`).bind(numero).run();
+  return json({ ok: true, numero });
 }
 
 // --- Marcar un pedido como despachado (ya no devuelve inventario si se elimina) ---
