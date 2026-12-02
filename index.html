@@ -713,8 +713,9 @@ function addToCart(id){const inp=document.getElementById('qty-'+id);const q=Math
 function setQty(id,q){q=parseInt(q);if(isNaN(q)||q<=0){delete cart[id];}else{const cur=cart[id]||{u:'Unidad'};cart[id]={q:q,u:cur.u||'Unidad',pn:cur.pn,nota:cur.nota};}saveCart();updateCart();}
 function setTipo(id,u){if(cart[id]){cart[id].u=u;saveCart();updateCart();}}
 /* ===== Inventario vivo: tope a lo disponible + aviso al cliente ===== */
-function capOne(id,notify){var p=PRODUCTOS[id];if(!p||p.cantidad==null||!cart[id])return;var f=factorU(p,cart[id].u||'Unidad');var maxQ=Math.floor((p.cantidad||0)/f);if(cart[id].q>maxQ){if(maxQ<=0){delete cart[id];}else{cart[id].q=maxQ;}saveCart();updateCart();if(notify){var m=(maxQ>0?'Ajustamos '+(p.ref||'')+' a '+maxQ+' '+((cart[id]&&cart[id].u)||'Unidad')+' por disponibilidad (solo quedan '+p.cantidad+' und).':'Sin unidades disponibles de '+(p.ref||'')+' para ese empaque.');if(typeof toast==='function')toast(m);}}}
-window.__capQty=function(id,el){var p=PRODUCTOS[id];if(!p||p.cantidad==null||!el)return;var v=parseInt(el.value,10);if(isNaN(v))return;var u=(cart[id]&&cart[id].u)||'Unidad';var max=Math.floor((p.cantidad||0)/factorU(p,u));if(v>max){el.value=max>0?max:1;if(typeof toast==='function')toast('Solo hay '+p.cantidad+' und de '+(p.ref||'')+' — ajustamos la cantidad');}if(v<1&&el.value!=='')el.value=1;};
+var editReserva={};function dispDe(p){var r=(typeof editingNumero!=='undefined'&&editingNumero&&editReserva[p.ref])||0;return (p.cantidad||0)+r;}
+function capOne(id,notify){var p=PRODUCTOS[id];if(!p||p.cantidad==null||!cart[id])return;var f=factorU(p,cart[id].u||'Unidad');var maxQ=Math.floor(dispDe(p)/f);if(cart[id].q>maxQ){if(maxQ<=0){delete cart[id];}else{cart[id].q=maxQ;}saveCart();updateCart();if(notify){var m=(maxQ>0?'Ajustamos '+(p.ref||'')+' a '+maxQ+' '+((cart[id]&&cart[id].u)||'Unidad')+' por disponibilidad (solo quedan '+dispDe(p)+' und).':'Sin unidades disponibles de '+(p.ref||'')+' para ese empaque.');if(typeof toast==='function')toast(m);}}}
+window.__capQty=function(id,el){var p=PRODUCTOS[id];if(!p||p.cantidad==null||!el)return;var v=parseInt(el.value,10);if(isNaN(v))return;var u=(cart[id]&&cart[id].u)||'Unidad';var max=Math.floor(dispDe(p)/factorU(p,u));if(v>max){el.value=max>0?max:1;if(typeof toast==='function')toast('Solo hay '+dispDe(p)+' und de '+(p.ref||'')+' — ajustamos la cantidad');}if(v<1&&el.value!=='')el.value=1;};
 var __capWrapped=false;
 function wrapCap(){if(__capWrapped)return;if(typeof addToCart==='function'){var oa=addToCart;window.addToCart=addToCart=function(id){oa(id);capOne(id,true);};}if(typeof setQty==='function'){var os=setQty;window.setQty=setQty=function(id,q){os(id,q);capOne(id,true);};}if(typeof setTipo==='function'){var ot=setTipo;window.setTipo=setTipo=function(id,u){ot(id,u);capOne(id,true);};}if(typeof stepCard==='function'){var ost=stepCard;window.stepCard=stepCard=function(id,d){ost(id,d);var el=document.getElementById('qty-'+id);if(el&&window.__capQty)window.__capQty(id,el);};}__capWrapped=true;}
 async function refrescarStock(){try{var r=await apiReq('/stock',{method:'GET'},6000);if(!r||!r.ok||!r.stock)return;var map=r.stock,dirty=false;PRODUCTOS.forEach(function(p){if(!Object.prototype.hasOwnProperty.call(map,p.ref))return;var v=map[p.ref];if(p.cantidad!==v){p.cantidad=v;dirty=true;}if(v<=0){if(p.disponible!==false){p.disponible=false;dirty=true;}}else if(p.disponible===false){p.disponible=true;dirty=true;}});if(dirty){renderCats();renderGrid();}}catch(e){}}
@@ -1168,7 +1169,8 @@ async function editarPedido(numero){
   var r=await apiGet('/pedido?numero='+encodeURIComponent(numero),8000);
   if(!r||!r.ok||!r.payload){alert('No se pudo cargar el pedido '+numero);return;}
   var d=r.payload, faltan=[];
-  cart={};
+  cart={}; editReserva={};
+  (d.it||[]).forEach(function(row){var ref=row[0],u=Math.round(Number(row[9])||0);if(ref&&u)editReserva[ref]=(editReserva[ref]||0)+u;});
   (d.it||[]).forEach(function(row){
     var ref=row[0], q=row[3], u=row[4], eff=row[5], nota=row[7];
     var id=findIdByRef(ref);
