@@ -496,7 +496,7 @@ function buildPicking(data){
   const it=data.it||[];
   const rowHTML=(x,i)=>{const eff=+x[5]||0,list=(x[6]!=null?+x[6]:eff),q=parseInt(x[3])||0,sub=eff*q,nego=(list&&list!==eff);return '<tr><td class="chk"><span class="box"></span></td><td class="c">'+i+'</td><td class="ref">'+esc(x[0])+'</td><td>'+esc(x[1])+(x[2]?'<br><span class="det">'+esc(x[2])+'</span>':'')+(x[7]?'<br><span class="nota">🎨 '+esc(x[7])+'</span>':'')+'</td><td class="c cant">'+esc(x[3])+'</td><td class="c tipo">'+esc(x[4])+'</td><td class="r">'+(nego?'<b>'+money.format(eff)+'</b><br><span class="det">Lista: '+money.format(list)+'</span>':money.format(eff))+'</td><td class="r sub">'+money.format(sub)+'</td></tr>';};
   const _bl=bloquesOrden(gruposIt(it)),_multi=_bl.length>1;let _i=0,rows='';
-  _bl.forEach(function(b){const t=b[0],items=b[2];let sc=0,sv=0;if(_multi)rows+='<tr class="sep-sec"><td colspan="8">'+esc(t)+'</td></tr>';items.forEach(function(x){_i++;sc+=parseInt(x[3])||0;sv+=(+x[5]||0)*(parseInt(x[3])||0);rows+=rowHTML(x,_i);});if(_multi)rows+='<tr class="sep-subt"><td class="r" colspan="4">Subtotal — '+esc(t)+'</td><td class="c">'+sc+'</td><td></td><td></td><td class="r">'+money.format(sv)+'</td></tr>';});
+  _bl.forEach(function(b){const t=b[0],items=b[2];let sc=0,sv=0;if(_multi||b[1]!=='bodega')rows+='<tr class="sep-sec"><td colspan="8">'+esc(t)+'</td></tr>';items.forEach(function(x){_i++;sc+=parseInt(x[3])||0;sv+=(+x[5]||0)*(parseInt(x[3])||0);rows+=rowHTML(x,_i);});if(_multi)rows+='<tr class="sep-subt"><td class="r" colspan="4">Subtotal — '+esc(t)+'</td><td class="c">'+sc+'</td><td></td><td></td><td class="r">'+money.format(sv)+'</td></tr>';});
   const totCant=it.reduce((s,x)=>s+(parseInt(x[3])||0),0);
   const totVal=it.reduce((s,x)=>s+((+x[5]||0)*(parseInt(x[3])||0)),0);
   const fld=(l,v,cls)=>v?'<div class="f '+(cls||'')+'"><b>'+l+'</b><span class="v">'+esc(v)+'</span></div>':'';
@@ -769,7 +769,7 @@ function buildMessage(no,fch,reg){
   const bloques=bloquesOrden(cartGrupos()),multi=bloques.length>1;let nI=0;
   bloques.forEach(function(b){
     const titulo=b[0],items=b[2];let subt=0;
-    if(multi)d+=NL+'▸ *'+titulo+'*'+NL;
+    if(multi||b[1]!=='bodega')d+=NL+'▸ *'+titulo+'*'+NL;
     items.forEach(function(e){
       nI++;
       const list=e.p.precio||0,eff=lineEff(e),sub=eff*e.q,nego=(e.pn!=null&&e.pn!==list);
@@ -862,7 +862,7 @@ function buildOrderHTML(){
   const logo=new URL('brand/logo_wordmark.png',location.href).href;
   const rowHTML=(e,i)=>'<tr><td class="c">'+i+'</td><td>'+esc(e.p.ref)+'</td><td>'+esc(e.p.nombre||e.p.ref)+(isPaq(e.p)?' <span class="det">(paq x '+(e.p.empaque||12)+')</span>':'')+(e.p.detalle?'<br><span class="det">'+esc(e.p.detalle)+'</span>':'')+(e.nota?'<br><span class="det" style="color:#0a7d2c;font-weight:700">🎨 '+esc(e.nota)+'</span>':'')+'</td><td class="c">'+e.q+'</td><td class="c">'+esc(e.u)+'</td><td class="r">'+money.format(lineEff(e))+'</td><td class="r">'+money.format(lineEff(e)*e.q)+'</td></tr>';
   const _bl=bloquesOrden(cartGrupos()),_multi=_bl.length>1;let _i=0,rows='';
-  _bl.forEach(function(b){const t=b[0],items=b[2];let st=0;if(_multi)rows+='<tr class="po-sec"><td colspan="7">'+esc(t)+'</td></tr>';items.forEach(function(e){_i++;st+=lineEff(e)*e.q;rows+=rowHTML(e,_i);});if(_multi)rows+='<tr class="po-subt"><td colspan="6" class="r">Subtotal — '+esc(t)+'</td><td class="r">'+money.format(st)+'</td></tr>';});
+  _bl.forEach(function(b){const t=b[0],items=b[2];let st=0;if(_multi||b[1]!=='bodega')rows+='<tr class="po-sec"><td colspan="7">'+esc(t)+'</td></tr>';items.forEach(function(e){_i++;st+=lineEff(e)*e.q;rows+=rowHTML(e,_i);});if(_multi)rows+='<tr class="po-subt"><td colspan="6" class="r">Subtotal — '+esc(t)+'</td><td class="r">'+money.format(st)+'</td></tr>';});
   const row=(l,v)=>v?'<tr><th>'+l+'</th><td>'+esc(v)+'</td></tr>':'';
   return '<div class="po-doc">'
    +'<div class="po-hd"><img src="'+logo+'" alt="BULLOK" crossorigin="anonymous"><div class="po-r"><div class="po-title">ORDEN DE PEDIDO</div><div class="po-no">'+orderNo()+'</div><div class="po-fch">'+fechaLarga()+'</div></div></div>'
