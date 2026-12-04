@@ -424,10 +424,11 @@ function findLineaBySlug(np){
   return null;
 }
 function shareSlug(L){if(L===PREVENTA)return 'preventa';if(L==='Todos')return '';return catSlug(String(L).split(' ')[0]);}
-function catShareURL(){const s=shareSlug(filtroL);const ps=[];if(s)ps.push('cat='+s);if(precioMin!=null)ps.push('min='+precioMin);if(precioMax!=null)ps.push('max='+precioMax);return location.origin+location.pathname+(ps.length?('?'+ps.join('&')):'');}
+function catShareURL(){const s=shareSlug(filtroL);const ps=[];const bq=(typeof busqueda==='string'?busqueda.trim():'');if(bq)ps.push('buscar='+encodeURIComponent(bq));if(s)ps.push('cat='+s);if(s&&filtroL!==PREVENTA&&filtroS&&filtroS!=='Todas')ps.push('sub='+catSlug(filtroS));if(precioMin!=null)ps.push('min='+precioMin);if(precioMax!=null)ps.push('max='+precioMax);return location.origin+location.pathname+(ps.length?('?'+ps.join('&')):'');}
 function shareCatLink(){
   const url=catShareURL();
-  const name=(filtroL===PREVENTA?'Preventa':(filtroL==='Todos'?(precioTxt()?'nuestros productos':'nuestro catálogo mayorista'):filtroL))+(precioTxt()?' de '+precioTxt():'');
+  const _bq=(typeof busqueda==='string'?busqueda.trim():'');
+  const name=_bq?('«'+_bq+'»'):(filtroL===PREVENTA?'Preventa':(filtroL!=='Todos'&&filtroS&&filtroS!=='Todas')?filtroS:(filtroL==='Todos'?(precioTxt()?'nuestros productos':'nuestro catálogo mayorista'):filtroL))+(precioTxt()?' de '+precioTxt():'');
   const txt='Mira '+name+' en Bullok 👇\n'+url;
   if(navigator.share){navigator.share({title:'Bullok — '+name,text:'Mira '+name+' en Bullok 👇',url:url}).catch(()=>{});}
   else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(()=>toast('Enlace copiado ✅')).catch(()=>toast(url));}
@@ -440,9 +441,12 @@ function applyCatFromURL(){
   let lo=null,hi=null;try{const sp=new URLSearchParams(location.search);lo=sp.get('min');hi=sp.get('max');}catch(e){}
   if(lo==null){const m=(location.hash||'').match(/min=(\d+)/);if(m)lo=m[1];}if(hi==null){const m=(location.hash||'').match(/max=(\d+)/);if(m)hi=m[1];}
   if(lo&&+lo>0)precioMin=+lo;if(hi&&+hi>0)precioMax=+hi;
+  let bq='',sb='';try{const sp=new URLSearchParams(location.search);bq=(sp.get('buscar')||sp.get('q')||'').trim();sb=sp.get('sub')||'';}catch(e){}
   const np=catSlug(raw); const L=np?findLineaBySlug(np):null;
-  if(!L&&precioMin==null&&precioMax==null)return;
-  if(L){filtroL=L;filtroS='Todas';renderCats();}precioUI();renderGrid();
+  if(!L&&!bq&&precioMin==null&&precioMax==null)return;
+  if(L){filtroL=L;filtroS='Todas';if(sb&&L!==PREVENTA){const ss=catSlug(sb);const hit=(SUBS[L]||[]).find(x=>catSlug(x)===ss)||(SUBS[L]||[]).find(x=>catSlug(x).startsWith(ss));if(hit)filtroS=hit;}renderCats();}
+  if(bq){busqueda=bq;const se=document.getElementById('search');if(se)se.value=bq;if(L){savedL=filtroL;savedS=filtroS;filtroL='Todos';filtroS='Todas';renderCats();}document.body.classList.add('searching');}
+  precioUI();renderGrid();
   setTimeout(()=>{const g=document.querySelector('.grid-wrap');if(g){const y=g.getBoundingClientRect().top+window.scrollY-120;window.scrollTo({top:Math.max(0,y),behavior:'smooth'});}},200);
 }
 /* ---- Enlace imprimible para bodega (lista de separación) ---- */
@@ -645,11 +649,12 @@ function precioInput(){clearTimeout(_pT);_pT=setTimeout(function(){var a=unDot((
 function renderGrid(){
   const grid=document.getElementById('grid');
   const q=norm(busqueda);
+  const q1=q.length>4&&/s$/.test(q)?q.slice(0,-1):'', q2=q.length>5&&/es$/.test(q)?q.slice(0,-2):'';
   const pv=filtroL===PREVENTA;
   const list=PRODUCTOS.filter(p=>{
     const okL=pv?esPreventa(p):(filtroL==="Todos"||p.linea===filtroL);
     const okS=pv||filtroS==="Todas"||p.sub===filtroS;
-    const okQ=!q||norm(p.nombre).includes(q)||norm(p.ref).includes(q)||norm(p.linea).includes(q)||norm(p.sub).includes(q);
+    const okQ=!q||[q,q1,q2].some(t=>t&&(norm(p.nombre).includes(t)||norm(p.ref).includes(t)||norm(p.linea).includes(t)||norm(p.sub).includes(t)));
     const okP=(precioMin==null||(p.precio!=null&&p.precio>=precioMin))&&(precioMax==null||(p.precio!=null&&p.precio<=precioMax));
     return okL&&okS&&okQ&&okP&&visible(p);
   });
