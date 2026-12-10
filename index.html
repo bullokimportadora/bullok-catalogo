@@ -453,7 +453,7 @@ function applyCatFromURL(){
 function b64e(s){try{return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}catch(e){return '';}}
 function b64d(s){s=String(s).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return decodeURIComponent(escape(atob(s)));}
 function factorU(p,u){return u==='Docena'?12:(u==='Bulto'?(p.bulto||1):1);}
-function orderPayload(no,fch){const c=custData();return {n:no,f:fch,c:{nm:c.nombre,ni:c.nit,tl:c.tel,ci:c.ciudad,di:c.direccion,ve:c.vendedor,ob:c.obs},it:cartEntries().map(e=>[e.p.ref,(e.p.nombre||e.p.ref),(e.p.detalle||''),e.q,e.u,lineEff(e),(e.p.precio||0),(e.nota||''),(contDe(e.p)||''),(e.q*factorU(e.p,e.u))])};}
+function orderPayload(no,fch){const c=custData();return {n:no,f:fch,c:{nm:c.nombre,ni:c.nit,tl:c.tel,ci:c.ciudad,di:c.direccion,ve:c.vendedor,ob:c.obs},it:cartEntries().map(e=>[e.p.ref,(e.p.nombre||e.p.ref),(e.p.detalle||''),e.q,e.u,lineEff(e),(e.p.precio||0)*pfU(e.p,e.u),(e.nota||''),(contDe(e.p)||''),(e.q*factorU(e.p,e.u)),1])};}
 function orderLink(no,fch,reg){return reg?(location.origin+location.pathname+'#ped='+encodeURIComponent(no)):(location.origin+location.pathname+'#sep='+b64e(JSON.stringify(orderPayload(no,fch))));}
 function sepStyles(){return '*{box-sizing:border-box;margin:0;padding:0;}'
  +'body{font-family:Arial,Helvetica,sans-serif;color:#15161A;background:#e9edf2;font-size:13px;}'
@@ -726,7 +726,7 @@ function wrapCap(){if(__capWrapped)return;if(typeof addToCart==='function'){var 
 async function refrescarStock(){try{var r=await apiReq('/stock',{method:'GET'},6000);if(!r||!r.ok||!r.stock)return;var map=r.stock,dirty=false;PRODUCTOS.forEach(function(p){if(!Object.prototype.hasOwnProperty.call(map,p.ref))return;var v=map[p.ref];if(p.cantidad!==v){p.cantidad=v;dirty=true;}if(v<=0){if(p.disponible!==false){p.disponible=false;dirty=true;}}else if(p.disponible===false){p.disponible=true;dirty=true;}});if(dirty){renderCats();renderGrid();}}catch(e){}}
 function setPrecio(id,v){if(!cart[id])return;v=(/\d/.test(String(v))?unDot(v):null);if(v===null||v<0){delete cart[id].pn;}else{cart[id].pn=v;}saveCart();updateCart();}
 function setNota(id,v){if(!cart[id])return;v=String(v||'').trim();if(v)cart[id].nota=v;else delete cart[id].nota;saveCart();}
-function lineEff(e){return (e.pn!=null?e.pn:(e.p.precio||0));}
+function pfU(p,u){return isPaq(p)?1:factorU(p,u);}function unitEff(e){return (e.pn!=null?e.pn:(e.p.precio||0));}function lineEff(e){return unitEff(e)*pfU(e.p,e.u);}
 function tipoLbl(u,q){const m={'Unidad':['Unidad','Unidades'],'Docena':['Docena','Docenas'],'Bulto':['Bulto','Bultos']};const a=m[u]||[u,u];return a[q===1?0:1];}
 function tipoSel(id,u){const o=['Unidad','Docena','Bulto'];return '<select aria-label="Tipo de cantidad" onchange="setTipo('+id+',this.value)" style="font-family:inherit;font-size:12px;padding:5px 6px;border:1px solid #d2d6dd;border-radius:7px;background:#fff;color:#15161A;">'+o.map(x=>'<option'+(x===u?' selected':'')+'>'+x+'</option>').join('')+'</select>';}
 function stepLine(id,d){const cur=cart[id]||{q:0};setQty(id,(cur.q||0)+d);}
@@ -739,7 +739,7 @@ function updateCart(){
   const count=document.getElementById('cartCount'),units=cartUnits();
   count.textContent=units;count.classList.toggle('show',units>0);
   if(!entries.length){items.innerHTML='<div class="cart-empty"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 7h14l-1.2 10.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 7Z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg><p>Tu pedido está vacío.<br>Agrega productos del catálogo.</p></div>';}
-  else{items.innerHTML=entries.map(e=>{const p=e.p,q=e.q,u=e.u,list=p.precio||0,eff=lineEff(e),nego=(e.pn!=null&&e.pn!==list);return '<div class="line"><div class="line__img" style="'+spriteBG(p)+'"></div><div class="line__info"><div class="line__name">'+(p.nombre||p.ref)+'</div><div class="line__price">'+money.format(list)+' '+uSuf(p)+' · Ref. '+p.ref+'</div><div class="line__bottom"><div class="stepper"><button onclick="stepLine('+p.id+',-1)">−</button><input type="number" value="'+q+'" min="1" onchange="setQty('+p.id+',this.value)"><button onclick="stepLine('+p.id+',1)">+</button></div>'+tipoSel(p.id,u)+'<span class="line__total">'+money.format(eff*q)+'</span></div><div class="line__nego" style="margin-top:7px;display:flex;align-items:center;gap:7px;font-size:12px;color:#555;flex-wrap:wrap">Precio c/u: <input type="text" inputmode="numeric" value="'+dotMiles(eff)+'" oninput="fmtMilesInput(this)" onchange="setPrecio('+p.id+',this.value)" style="width:98px;font-family:inherit;font-size:13px;font-weight:700;padding:5px 7px;border:1px solid '+(nego?'#1a8f3a':'#d2d6dd')+';border-radius:7px;color:#15161A;background:#fff">'+(nego?'<span style="color:#1a8f3a;font-weight:700">negociado</span> <s style="color:#999">'+money.format(list)+'</s>':'<span style="color:#999">precio de lista</span>')+'</div><input class="line__nota" type="text" value="'+(e.nota?String(e.nota).replace(/"/g,"&quot;").replace(/</g,"&lt;"):'')+'" onchange="setNota('+p.id+',this.value)" placeholder="🎨 Colores / motivos (opcional): ej. 20 rojas, 10 rosadas" style="margin-top:7px;width:100%;font-family:inherit;font-size:12px;padding:6px 8px;border:1px solid '+(e.nota?'#1a8f3a':'#d2d6dd')+';border-radius:7px;color:#15161A;background:#fff"></div><button class="line__remove" onclick="removeLine('+p.id+')">Quitar</button></div>';}).join('');}
+  else{items.innerHTML=entries.map(e=>{const p=e.p,q=e.q,u=e.u,list=p.precio||0,eff=lineEff(e),nego=(e.pn!=null&&e.pn!==list);return '<div class="line"><div class="line__img" style="'+spriteBG(p)+'"></div><div class="line__info"><div class="line__name">'+(p.nombre||p.ref)+'</div><div class="line__price">'+money.format(list)+' '+uSuf(p)+' · Ref. '+p.ref+'</div><div class="line__bottom"><div class="stepper"><button onclick="stepLine('+p.id+',-1)">−</button><input type="number" value="'+q+'" min="1" onchange="setQty('+p.id+',this.value)"><button onclick="stepLine('+p.id+',1)">+</button></div>'+tipoSel(p.id,u)+'<span class="line__total">'+money.format(eff*q)+'</span></div><div class="line__nego" style="margin-top:7px;display:flex;align-items:center;gap:7px;font-size:12px;color:#555;flex-wrap:wrap">Precio c/u: <input type="text" inputmode="numeric" value="'+dotMiles(unitEff(e))+'" oninput="fmtMilesInput(this)" onchange="setPrecio('+p.id+',this.value)" style="width:98px;font-family:inherit;font-size:13px;font-weight:700;padding:5px 7px;border:1px solid '+(nego?'#1a8f3a':'#d2d6dd')+';border-radius:7px;color:#15161A;background:#fff">'+(nego?'<span style="color:#1a8f3a;font-weight:700">negociado</span> <s style="color:#999">'+money.format(list)+'</s>':'<span style="color:#999">precio de lista</span>')+'</div><input class="line__nota" type="text" value="'+(e.nota?String(e.nota).replace(/"/g,"&quot;").replace(/</g,"&lt;"):'')+'" onchange="setNota('+p.id+',this.value)" placeholder="🎨 Colores / motivos (opcional): ej. 20 rojas, 10 rosadas" style="margin-top:7px;width:100%;font-family:inherit;font-size:12px;padding:6px 8px;border:1px solid '+(e.nota?'#1a8f3a':'#d2d6dd')+';border-radius:7px;color:#15161A;background:#fff"></div><button class="line__remove" onclick="removeLine('+p.id+')">Quitar</button></div>';}).join('');}
   document.getElementById('cartTotal').textContent=money.format(cartTotal());
   const has=!!entries.length;
   document.getElementById('sendWa').disabled=!has;
@@ -780,7 +780,7 @@ function buildMessage(no,fch,reg){
       const list=e.p.precio||0,eff=lineEff(e),sub=eff*e.q,nego=(e.pn!=null&&e.pn!==list);
       if(nego)huboNego=true;subt+=sub;
       d+=nI+') '+e.q+' '+tipoLbl(e.u,e.q)+'  ·  '+(e.p.nombre||e.p.ref)+'  (Ref. '+e.p.ref+')'+NL;
-      d+='    '+money.format(eff)+' c/u'+(nego?' _(lista '+money.format(list)+')_':'')+'  →  '+money.format(sub)+NL;
+      d+='    '+money.format(unitEff(e))+' c/u'+(pfU(e.p,e.u)>1?' × '+pfU(e.p,e.u)+' und':'')+(nego?' _(lista '+money.format(list)+')_':'')+'  →  '+money.format(sub)+NL;
       if(e.nota)d+='    🎨 Colores/motivos: '+e.nota+NL;
     });
     if(multi)d+='    _Subtotal: '+money.format(subt)+'_'+NL;
@@ -1182,7 +1182,7 @@ async function editarPedido(numero){
     var id=findIdByRef(ref);
     if(id<0){faltan.push(ref);return;}
     var p=PRODUCTOS[id];
-    var pn=(eff!=null && eff!==(p.precio||0))?eff:undefined;
+    if(eff!=null&&row[10]===1){var _pf=pfU(p,u||'Unidad');if(_pf>1)eff=eff/_pf;}var pn=(eff!=null && eff!==(p.precio||0))?eff:undefined;
     cart[id]={q:q||1,u:u||'Unidad',pn:pn,nota:(nota||undefined)};
   });
   saveCart();
