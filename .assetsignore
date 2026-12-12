@@ -2,3 +2,7 @@ worker.js
 schema.sql
 .assetsignore
 wrangler.jsonc
+.git
+.git/**
+tools
+tools/**
